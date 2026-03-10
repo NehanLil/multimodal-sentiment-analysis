@@ -1,0 +1,14 @@
+__pycache__/
+.pytest_cache/
+*.pyc
+*.pyo
+*.pyd
+CASE_STUDY_REPORT_DOCX_READY.md
+test_media/
+
+venv/
+.venv/
+env/
+
+.DS_Store
+Thumbs.db

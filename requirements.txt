@@ -1,0 +1,20 @@
+# Core ML libraries
+transformers>=4.30.0
+torch>=2.0.0
+scipy>=1.10.0
+numpy>=1.24.0
+
+# Image processing
+Pillow>=9.5.0
+
+# CLIP model support (included in transformers, but ensure vision extras)
+# No separate install needed — transformers handles CLIP
+
+# Text normalization
+emoji>=2.8.0
+
+# Web interface
+streamlit>=1.28.0
+
+# HTTP requests (for sample image tests)
+requests>=2.31.0
