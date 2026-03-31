@@ -7,7 +7,7 @@ Combines text-based and image-based predictions using a weighted average
 How Late Fusion Works:
   ┌──────────────┐     ┌──────────────┐
   │  Text Model  │     │  Image Model │
-  │  (RoBERTa)   │     │    (CLIP)    │
+  │  (RoBERTa)   │     │    (BLIP)    │
   └──────┬───────┘     └──────┬───────┘
          │                    │
          ▼                    ▼
@@ -30,17 +30,24 @@ How Late Fusion Works:
 Why text gets higher weight (0.7):
   - Text is usually more informative for sentiment than images
   - The text model (RoBERTa) is specifically trained for sentiment
-  - CLIP was not specifically trained for sentiment analysis
+  - BLIP generates captions that are then analyzed by the text model
 
 The weights are configurable so users can experiment with different balances.
 """
 
 
 # ---------------------------------------------------------------------------
-# Default Weights
+# Default Weights (Bimodal: Text + Image)
 # ---------------------------------------------------------------------------
 DEFAULT_TEXT_WEIGHT = 0.7
 DEFAULT_IMAGE_WEIGHT = 0.3
+
+# ---------------------------------------------------------------------------
+# Default Weights (Trimodal: Text + Image + Audio)
+# ---------------------------------------------------------------------------
+DEFAULT_TEXT_WEIGHT_TRI = 0.5
+DEFAULT_IMAGE_WEIGHT_TRI = 0.2
+DEFAULT_AUDIO_WEIGHT_TRI = 0.3
 
 
 # ---------------------------------------------------------------------------
@@ -58,7 +65,7 @@ def fuse_sentiment(
     Args:
         text_scores:  Dict from text sentiment model
                       e.g. {"Negative": 0.1, "Neutral": 0.1, "Positive": 0.8}
-        image_scores: Dict from CLIP image sentiment
+        image_scores: Dict from BLIP image sentiment
                       e.g. {"Negative": 0.2, "Neutral": 0.2, "Positive": 0.6}
         text_weight:  Weight for text scores (default 0.7)
         image_weight: Weight for image scores (default 0.3)
@@ -121,7 +128,7 @@ def fuse_emotions(
 
     Args:
         text_scores:  Dict from text emotion model
-        image_scores: Dict from CLIP image emotion
+        image_scores: Dict from BLIP image emotion
         text_weight:  Weight for text scores (default 0.7)
         image_weight: Weight for image scores (default 0.3)
 
@@ -150,6 +157,146 @@ def fuse_emotions(
         "scores": fused_scores,
         "text_weight": text_weight,
         "image_weight": image_weight,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Trimodal Fusion Functions (Text + Image + Audio)
+# ---------------------------------------------------------------------------
+def fuse_sentiment_trimodal(
+    text_scores: dict,
+    image_scores: dict = None,
+    audio_scores: dict = None,
+    text_weight: float = DEFAULT_TEXT_WEIGHT_TRI,
+    image_weight: float = DEFAULT_IMAGE_WEIGHT_TRI,
+    audio_weight: float = DEFAULT_AUDIO_WEIGHT_TRI,
+) -> dict:
+    """
+    Fuse text, image, and audio sentiment scores using weighted average.
+
+    Supports any combination of modalities - only provided modalities are used
+    and weights are renormalized accordingly.
+
+    Args:
+        text_scores:  Dict from text sentiment model (required)
+        image_scores: Dict from BLIP image sentiment (optional)
+        audio_scores: Dict from audio sentiment (optional)
+        text_weight:  Weight for text scores
+        image_weight: Weight for image scores
+        audio_weight: Weight for audio scores
+
+    Returns:
+        A dictionary with fused results and weight information.
+    """
+    # Collect available modalities
+    modalities = [("text", text_scores, text_weight)]
+    if image_scores is not None:
+        modalities.append(("image", image_scores, image_weight))
+    if audio_scores is not None:
+        modalities.append(("audio", audio_scores, audio_weight))
+
+    # Renormalize weights based on available modalities
+    total_weight = sum(w for _, _, w in modalities)
+    normalized_weights = [(name, scores, w / total_weight) for name, scores, w in modalities]
+
+    # Get all labels
+    all_labels = set()
+    for _, scores, _ in normalized_weights:
+        all_labels.update(scores.keys())
+
+    # Compute weighted average
+    fused_scores = {}
+    for label in all_labels:
+        fused_scores[label] = sum(
+            scores.get(label, 0.0) * weight
+            for _, scores, weight in normalized_weights
+        )
+
+    # Normalize to sum to 1
+    total = sum(fused_scores.values())
+    if total > 0:
+        fused_scores = {k: round(v / total, 4) for k, v in fused_scores.items()}
+
+    # Find best label
+    best_label = max(fused_scores, key=fused_scores.get)
+    best_score = fused_scores[best_label]
+
+    # Build weight info
+    weight_info = {name: round(w, 3) for name, _, w in normalized_weights}
+
+    return {
+        "label": best_label,
+        "score": best_score,
+        "scores": fused_scores,
+        "weights": weight_info,
+        "modalities_used": [name for name, _, _ in normalized_weights],
+    }
+
+
+def fuse_emotions_trimodal(
+    text_scores: dict,
+    image_scores: dict = None,
+    audio_scores: dict = None,
+    text_weight: float = DEFAULT_TEXT_WEIGHT_TRI,
+    image_weight: float = DEFAULT_IMAGE_WEIGHT_TRI,
+    audio_weight: float = DEFAULT_AUDIO_WEIGHT_TRI,
+) -> dict:
+    """
+    Fuse text, image, and audio emotion scores using weighted average.
+
+    Same logic as fuse_sentiment_trimodal but for emotion labels.
+
+    Args:
+        text_scores:  Dict from text emotion model (required)
+        image_scores: Dict from BLIP image emotion (optional)
+        audio_scores: Dict from audio emotion (optional, should be mapped to text labels)
+        text_weight:  Weight for text scores
+        image_weight: Weight for image scores
+        audio_weight: Weight for audio scores
+
+    Returns:
+        A dictionary with fused results.
+    """
+    # Collect available modalities
+    modalities = [("text", text_scores, text_weight)]
+    if image_scores is not None:
+        modalities.append(("image", image_scores, image_weight))
+    if audio_scores is not None:
+        modalities.append(("audio", audio_scores, audio_weight))
+
+    # Renormalize weights
+    total_weight = sum(w for _, _, w in modalities)
+    normalized_weights = [(name, scores, w / total_weight) for name, scores, w in modalities]
+
+    # Get all labels
+    all_labels = set()
+    for _, scores, _ in normalized_weights:
+        all_labels.update(scores.keys())
+
+    # Compute weighted average
+    fused_scores = {}
+    for label in all_labels:
+        fused_scores[label] = sum(
+            scores.get(label, 0.0) * weight
+            for _, scores, weight in normalized_weights
+        )
+
+    # Normalize
+    total = sum(fused_scores.values())
+    if total > 0:
+        fused_scores = {k: round(v / total, 4) for k, v in fused_scores.items()}
+
+    best_label = max(fused_scores, key=fused_scores.get)
+    best_score = fused_scores[best_label]
+
+    weight_info = {name: round(w, 3) for name, _, w in normalized_weights}
+
+    return {
+        "label": best_label,
+        "score": best_score,
+        "scores": fused_scores,
+        "weights": weight_info,
+        "modalities_used": [name for name, _, _ in normalized_weights],
     }
 
 

@@ -20,12 +20,24 @@ from scipy.special import softmax
 # ---------------------------------------------------------------------------
 MODEL_NAME = "cardiffnlp/twitter-roberta-base-sentiment-latest"
 
-# Load model, tokenizer, and config once (cached after first download)
-print(f"[TextSentiment] Loading model: {MODEL_NAME} ...")
-_tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
-_config = AutoConfig.from_pretrained(MODEL_NAME)
-_model = AutoModelForSequenceClassification.from_pretrained(MODEL_NAME)
-print("[TextSentiment] Model loaded successfully.")
+# Cache for lazy loading
+_tokenizer = None
+_config = None
+_model = None
+
+
+def _load_model():
+    """Lazy load the sentiment model, tokenizer, and config."""
+    global _tokenizer, _config, _model
+
+    if _model is None:
+        print(f"[TextSentiment] Loading model: {MODEL_NAME} ...")
+        _tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
+        _config = AutoConfig.from_pretrained(MODEL_NAME)
+        _model = AutoModelForSequenceClassification.from_pretrained(MODEL_NAME)
+        print("[TextSentiment] Model loaded successfully.")
+
+    return _tokenizer, _config, _model
 
 
 # ---------------------------------------------------------------------------
@@ -71,14 +83,16 @@ def predict_sentiment(text: str) -> dict:
         >>> print(result["label"])  # "Positive"
         >>> print(result["score"])  # 0.95
     """
+    tokenizer, config, model = _load_model()
+
     # Step 1: Preprocess text for the RoBERTa model
     processed = _preprocess_for_roberta(text)
 
     # Step 2: Tokenize
-    encoded = _tokenizer(processed, return_tensors="pt", truncation=True, max_length=512)
+    encoded = tokenizer(processed, return_tensors="pt", truncation=True, max_length=512)
 
     # Step 3: Get model output (logits)
-    output = _model(**encoded)
+    output = model(**encoded)
     logits = output.logits[0].detach().numpy()
 
     # Step 4: Convert logits to probabilities using softmax
@@ -87,12 +101,12 @@ def predict_sentiment(text: str) -> dict:
     # Step 5: Build the result dictionary
     scores_dict = {}
     for i, prob in enumerate(probs):
-        label = _config.id2label[i].capitalize()  # Normalize: negative→Negative, etc.
+        label = config.id2label[i].capitalize()  # Normalize: negative→Negative, etc.
         scores_dict[label] = round(float(prob), 4)
 
     # Find the label with the highest probability
     best_idx = int(np.argmax(probs))
-    best_label = _config.id2label[best_idx].capitalize()
+    best_label = config.id2label[best_idx].capitalize()
     best_score = round(float(probs[best_idx]), 4)
 
     return {

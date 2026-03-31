@@ -12,3 +12,6 @@ env/
 
 .DS_Store
 Thumbs.db
+
+#docs
+CASE_STUDY_REPORT_DOCX_READY copy.md

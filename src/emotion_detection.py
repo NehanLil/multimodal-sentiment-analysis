@@ -20,17 +20,27 @@ from transformers import pipeline
 # ---------------------------------------------------------------------------
 MODEL_NAME = "j-hartmann/emotion-english-distilroberta-base"
 
-# Load the emotion classification pipeline once
-# return_all_scores=True gives scores for ALL 7 emotions, not just the top one
-print(f"[Emotion] Loading model: {MODEL_NAME} ...")
-_classifier = pipeline(
-    "text-classification",
-    model=MODEL_NAME,
-    top_k=None,  # Return all labels with their scores
-    truncation=True,
-    max_length=512,
-)
-print("[Emotion] Model loaded successfully.")
+# Cache for lazy loading
+_classifier = None
+
+
+def _load_classifier():
+    """Lazy load the emotion classification pipeline."""
+    global _classifier
+
+    if _classifier is None:
+        print(f"[Emotion] Loading model: {MODEL_NAME} ...")
+        _classifier = pipeline(
+            "text-classification",
+            model=MODEL_NAME,
+            top_k=None,  # Return all labels with their scores
+            truncation=True,
+            max_length=512,
+        )
+        print("[Emotion] Model loaded successfully.")
+
+    return _classifier
+
 
 # Mapping of emotions to user-friendly emoji (for display purposes)
 EMOTION_EMOJI = {
@@ -67,8 +77,10 @@ def predict_emotions(text: str) -> dict:
         >>> print(result["label"])  # "joy"
         >>> print(result["emoji"])  # "😀"
     """
+    classifier = _load_classifier()
+
     # The pipeline returns a list of dicts: [{"label": "joy", "score": 0.95}, ...]
-    raw_results = _classifier(text)[0]
+    raw_results = classifier(text)[0]
 
     # Build scores dictionary
     scores_dict = {}

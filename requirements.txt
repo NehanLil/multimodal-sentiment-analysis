@@ -7,14 +7,30 @@ numpy>=1.24.0
 # Image processing
 Pillow>=9.5.0
 
-# CLIP model support (included in transformers, but ensure vision extras)
-# No separate install needed — transformers handles CLIP
+# BLIP image captioning (uses transformers)
+# Model: Salesforce/blip-image-captioning-base
 
 # Text normalization
 emoji>=2.8.0
+
+# Baseline sentiment models (for comparison)
+nltk>=3.8.0
+textblob>=0.17.0
+
+# Audio processing
+librosa>=0.10.0
+soundfile>=0.12.0
 
 # Web interface
 streamlit>=1.28.0
 
 # HTTP requests (for sample image tests)
 requests>=2.31.0
+
+# Testing
+pytest>=7.0.0
+
+# Optional: TTS for generating test audio (not required for core functionality)
+# edge-tts>=6.1.0        # High-quality TTS (recommended)
+# gTTS>=2.3.0            # Alternative TTS
+# pydub>=0.25.0          # Audio format conversion (for gTTS)
