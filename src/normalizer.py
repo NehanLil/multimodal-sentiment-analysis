@@ -62,16 +62,37 @@ def expand_slang(text: str) -> str:
 
     Uses word-boundary regex matching so partial words aren't replaced
     (e.g., "follow" won't be affected by the "f" → "..." mapping).
+
+    Preserves trailing punctuation (e.g., "lol!" → "laughing out loud!")
     """
     words = text.split()
     expanded = []
+    punctuation_chars = ".,!?;:'\""
+
     for word in words:
-        # Check lowercase version against slang dictionary
-        lower = word.lower().strip(".,!?;:'\"")
-        if lower in SLANG_DICT:
-            expanded.append(SLANG_DICT[lower])
+        # Separate leading/trailing punctuation from the core word
+        leading_punct = ""
+        trailing_punct = ""
+        core = word
+
+        # Extract leading punctuation
+        while core and core[0] in punctuation_chars:
+            leading_punct += core[0]
+            core = core[1:]
+
+        # Extract trailing punctuation
+        while core and core[-1] in punctuation_chars:
+            trailing_punct = core[-1] + trailing_punct
+            core = core[:-1]
+
+        # Check lowercase core against slang dictionary
+        lower_core = core.lower()
+        if lower_core in SLANG_DICT:
+            # Replace with expanded form, preserve punctuation
+            expanded.append(leading_punct + SLANG_DICT[lower_core] + trailing_punct)
         else:
             expanded.append(word)
+
     return " ".join(expanded)
 
 

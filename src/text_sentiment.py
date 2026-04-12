@@ -12,6 +12,7 @@ Reference: https://huggingface.co/cardiffnlp/twitter-roberta-base-sentiment-late
 
 from transformers import AutoModelForSequenceClassification, AutoTokenizer, AutoConfig
 import numpy as np
+import torch
 from scipy.special import softmax
 
 
@@ -114,6 +115,66 @@ def predict_sentiment(text: str) -> dict:
         "score": best_score,
         "scores": scores_dict,
     }
+
+
+def predict_sentiment_batch(texts: list[str], batch_size: int = 32) -> list[dict]:
+    """
+    Predict sentiment for a batch of texts efficiently.
+
+    This is functionally equivalent to calling `predict_sentiment` for every
+    item, but it tokenizes and scores multiple texts per forward pass. It is
+    primarily used by evaluation code where thousands of examples would
+    otherwise be processed one at a time on CPU.
+
+    Args:
+        texts: Input text strings.
+        batch_size: Number of texts per model forward pass.
+
+    Returns:
+        List of prediction dictionaries in the same format as
+        `predict_sentiment`, preserving input order.
+    """
+    if not texts:
+        return []
+
+    tokenizer, config, model = _load_model()
+    processed_texts = [_preprocess_for_roberta(text) for text in texts]
+    model.eval()
+
+    results = []
+    with torch.no_grad():
+        for start_idx in range(0, len(processed_texts), batch_size):
+            batch_texts = processed_texts[start_idx:start_idx + batch_size]
+            encoded = tokenizer(
+                batch_texts,
+                return_tensors="pt",
+                truncation=True,
+                padding=True,
+                max_length=512,
+            )
+
+            output = model(**encoded)
+            batch_probs = torch.softmax(output.logits, dim=-1).cpu().numpy()
+
+            for probs in batch_probs:
+                scores_dict = {}
+                for i, prob in enumerate(probs):
+                    label = config.id2label[i].capitalize()
+                    scores_dict[label] = round(float(prob), 4)
+
+                best_idx = int(np.argmax(probs))
+                best_label = config.id2label[best_idx].capitalize()
+                best_score = round(float(probs[best_idx]), 4)
+
+                results.append(
+                    {
+                        "label": best_label,
+                        "score": best_score,
+                        "scores": scores_dict,
+                    }
+                )
+
+    return results
 
 
 # ---------------------------------------------------------------------------

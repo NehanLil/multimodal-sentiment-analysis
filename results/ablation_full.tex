@@ -1,0 +1,21 @@
+\begin{table}[htbp]
+\centering
+\caption{Ablation Study: Model Configurations and Normalization Impact}
+\label{tab:ablation-full}
+\begin{tabular}{lcccccc}
+\toprule
+Configuration & Acc(\%) & F1-M & F1-W & Prec & Rec & \#Samples \\
+\midrule
+\multicolumn{7}{l}{\textit{Baseline Methods}} \\
+VADER & 80.0 & 0.799 & 0.799 & 0.828 & 0.810 & 40 \\
+TextBlob & 77.5 & 0.776 & 0.776 & 0.801 & 0.770 & 40 \\
+\midrule
+\multicolumn{7}{l}{\textit{Fusion Strategies}} \\
+Fixed Fusion & 87.5 & 0.868 & 0.867 & 0.892 & 0.881 & 40 \\
+Adaptive (conf) & 87.5 & 0.868 & 0.867 & 0.892 & 0.881 & 40 \\
+Adaptive (entropy) & 87.5 & 0.868 & 0.867 & 0.892 & 0.881 & 40 \\
+\bottomrule
+\end{tabular}
+\vspace{2mm}
+\footnotesize{Acc=Accuracy, F1-M=F1 Macro, F1-W=F1 Weighted, Prec=Precision, Rec=Recall}
+\end{table}

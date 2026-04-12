@@ -1,0 +1,66 @@
+{
+  "timestamp": "2026-04-09T09:36:35.213131",
+  "n_samples": 6,
+  "samples": [
+    {
+      "name": "Angry Frustrated",
+      "path": "X:\\multimodal_sentiment\\test_media\\audio\\angry_frustrated.wav",
+      "is_tts": true,
+      "entropy": 0.46584412822952537,
+      "reliability": 0.5995960862652666,
+      "reliable_flag": false,
+      "predicted_label": "Negative",
+      "confidence": 0.7953613086401685
+    },
+    {
+      "name": "Neutral Calm",
+      "path": "X:\\multimodal_sentiment\\test_media\\audio\\neutral_calm.wav",
+      "is_tts": true,
+      "entropy": 0.4727231832954465,
+      "reliability": 0.6051213184509344,
+      "reliable_flag": false,
+      "predicted_label": "Negative",
+      "confidence": 0.8016889363149792
+    },
+    {
+      "name": "Sad Disappointed",
+      "path": "X:\\multimodal_sentiment\\test_media\\audio\\sad_disappointed.wav",
+      "is_tts": true,
+      "entropy": 0.5571596994189529,
+      "reliability": 0.74820842811191,
+      "reliable_flag": false,
+      "predicted_label": "Negative",
+      "confidence": 0.728692349350657
+    },
+    {
+      "name": "Surprised Shocked",
+      "path": "X:\\multimodal_sentiment\\test_media\\audio\\surprised_shocked.wav",
+      "is_tts": true,
+      "entropy": 0.44924169243589096,
+      "reliability": 0.5810121277204153,
+      "reliable_flag": false,
+      "predicted_label": "Negative",
+      "confidence": 0.7835885789665157
+    },
+    {
+      "name": "Happyreal",
+      "path": "X:\\multimodal_sentiment\\test_media\\audio\\natural\\happyreal.mp3",
+      "is_tts": false,
+      "entropy": 0.7065768521611586,
+      "reliability": 0.9379431903362274,
+      "reliable_flag": true,
+      "predicted_label": "Positive",
+      "confidence": 0.624113584452481
+    },
+    {
+      "name": "Kaastub Happy",
+      "path": "X:\\multimodal_sentiment\\test_media\\audio\\natural\\kaastub happy.mp3",
+      "is_tts": false,
+      "entropy": 0.8141322623115073,
+      "reliability": 1.0,
+      "reliable_flag": true,
+      "predicted_label": "Positive",
+      "confidence": 0.47289938086941374
+    }
+  ]
+}

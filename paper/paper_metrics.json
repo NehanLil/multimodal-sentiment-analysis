@@ -1,0 +1,152 @@
+{
+  "metadata": {
+    "description": "Frozen metric snapshot used for the paper package.",
+    "provenance": [
+      "TweetEval values come from the full 12,284-sample benchmark run (results/tweeteval_benchmark.json, 2026-04-09).",
+      "All four models (VADER, TextBlob, RoBERTa raw, RoBERTa + Norm) were evaluated on the same test split.",
+      "Multimodal values come from the curated 43-sample case-study evaluation reported in the paper.",
+      "Audio reliability values come from results/audio_reliability.json (6 samples: 4 TTS, 2 real)."
+    ]
+  },
+  "tweet_eval": {
+    "n_samples": 12284,
+    "models": [
+      {
+        "name": "VADER",
+        "accuracy": 53.0,
+        "f1_macro": 52.6,
+        "literature_estimate": false
+      },
+      {
+        "name": "TextBlob",
+        "accuracy": 50.3,
+        "f1_macro": 46.6,
+        "literature_estimate": false
+      },
+      {
+        "name": "RoBERTa (Raw)",
+        "accuracy": 72.2,
+        "f1_macro": 72.4,
+        "ci": [71.4, 73.0],
+        "literature_estimate": false
+      },
+      {
+        "name": "RoBERTa + Norm",
+        "accuracy": 71.6,
+        "f1_macro": 71.5,
+        "ci": [70.8, 72.4],
+        "literature_estimate": false
+      }
+    ],
+    "confusion_labels": ["positive", "neutral", "negative"],
+    "confusion_matrix": [
+      [1759, 545, 71],
+      [661, 3904, 1372],
+      [57, 711, 3204]
+    ]
+  },
+  "normalization": {
+    "tweet_eval": {
+      "label": "TweetEval",
+      "n_samples": 12284,
+      "without": 72.2,
+      "with": 71.6
+    },
+    "profanity_context": {
+      "label": "Profanity Context",
+      "n_samples": 16,
+      "without": 87.5,
+      "with": 93.8
+    }
+  },
+  "multimodal": {
+    "n_samples": 43,
+    "default_weights": {
+      "text": 0.7,
+      "image": 0.2,
+      "audio": 0.1,
+      "threshold": 0.7
+    },
+    "unimodal": [
+      {
+        "name": "Text Only",
+        "accuracy": 97.7,
+        "f1_macro": 97.8
+      },
+      {
+        "name": "Audio Only",
+        "accuracy": 65.1,
+        "f1_macro": 59.3
+      },
+      {
+        "name": "Image Only",
+        "accuracy": 53.5,
+        "f1_macro": 44.1
+      }
+    ],
+    "fusion_comparison": [
+      {
+        "name": "Text Only\n(Baseline)",
+        "accuracy": 97.7
+      },
+      {
+        "name": "T+I Fixed\n(0.7/0.3)",
+        "accuracy": 97.7
+      },
+      {
+        "name": "T+I Adaptive\n(0.7/0.3)",
+        "accuracy": 95.3
+      },
+      {
+        "name": "T+I Adaptive\n(0.8/0.2)",
+        "accuracy": 97.7
+      },
+      {
+        "name": "Trimodal\n(No Filter)",
+        "accuracy": 90.7
+      },
+      {
+        "name": "Trimodal\n(Filter 0.7)",
+        "accuracy": 97.7
+      }
+    ]
+  },
+  "audio_reliability": [
+    {
+      "name": "TTS\nAngry",
+      "entropy": 0.47,
+      "reliability": 0.60,
+      "source": "tts"
+    },
+    {
+      "name": "TTS\nNeutral",
+      "entropy": 0.47,
+      "reliability": 0.61,
+      "source": "tts"
+    },
+    {
+      "name": "TTS\nSad",
+      "entropy": 0.56,
+      "reliability": 0.75,
+      "source": "tts"
+    },
+    {
+      "name": "TTS\nSurprised",
+      "entropy": 0.45,
+      "reliability": 0.58,
+      "source": "tts"
+    },
+    {
+      "name": "Real\nHappy 1",
+      "entropy": 0.71,
+      "reliability": 0.98,
+      "source": "real"
+    },
+    {
+      "name": "Real\nHappy 2",
+      "entropy": 0.81,
+      "reliability": 1.0,
+      "source": "real"
+    }
+  ]
+}

@@ -246,12 +246,23 @@ def predict_audio_sentiment(audio: Union[str, Path, np.ndarray, bytes]) -> Dict[
     - Negative: angry, sad
     - Neutral: neutral
 
+    Also includes reliability metrics to detect when the model may not be
+    working correctly (e.g., synthetic/TTS audio).
+
     Args:
         audio: Audio input (path, array, or bytes)
 
     Returns:
-        Dict with sentiment prediction
+        Dict with sentiment prediction including:
+        - label: Predicted sentiment
+        - score: Confidence
+        - scores: All sentiment scores
+        - derived_from: Source emotion
+        - reliable: Whether prediction seems reliable
+        - reliability_score: 0.0-1.0 reliability estimate
     """
+    import math
+
     emotion_result = predict_audio_emotion(audio)
     scores = emotion_result["scores"]
 
@@ -277,10 +288,51 @@ def predict_audio_sentiment(audio: Union[str, Path, np.ndarray, bytes]) -> Dict[
     label = max(sentiment_scores, key=sentiment_scores.get)
     confidence = sentiment_scores[label]
 
+    # -------------------------------------------------------------------------
+    # Reliability Estimation
+    # -------------------------------------------------------------------------
+    # The paper describes reliability as normalized entropy, but the actual
+    # implementation uses a compound formula:
+    #
+    # 1. Compute normalized entropy of emotion distribution:
+    #    normalized_entropy = H(p) / H_max
+    #    where H(p) = -Σ p_i * log(p_i) and H_max = log(n_classes)
+    #
+    # 2. Binary reliable flag (heuristic):
+    #    reliable = NOT (top_score > 0.70 AND normalized_entropy < 0.6)
+    #    Rationale: HuBERT on TTS audio tends to predict one class with ~80%
+    #
+    # 3. Continuous reliability score:
+    #    reliability_score = min(1.0, entropy * 1.5) * (1.0 - (top_score - 0.5) * 0.5)
+    #    Then clamped to [0.1, 1.0]
+    #
+    # The scaling by 1.5 and the top_score penalty are empirical adjustments
+    # to better separate reliable real audio from unreliable TTS audio.
+    # -------------------------------------------------------------------------
+    emotion_scores = list(scores.values())
+    entropy = -sum(s * math.log(s + 1e-10) for s in emotion_scores)
+    max_entropy = math.log(len(emotion_scores))  # Uniform distribution
+
+    # Normalize entropy to 0-1 scale
+    normalized_entropy = entropy / max_entropy if max_entropy > 0 else 0
+
+    # Binary reliable flag: suspicious if one class dominates with low entropy
+    # Typical unreliable pattern: angry=0.80, happy=0.15, sad=0.03, neutral=0.02
+    top_score = max(emotion_scores)
+    reliable = not (top_score > 0.70 and normalized_entropy < 0.6)
+
+    # Continuous reliability score (compound formula - differs from paper)
+    # Higher is more reliable; penalizes very peaked distributions
+    reliability_score = min(1.0, normalized_entropy * 1.5) * (1.0 - (top_score - 0.5) * 0.5)
+    reliability_score = max(0.1, min(1.0, reliability_score))
+
     return {
         "label": label,
         "score": confidence,
         "scores": sentiment_scores,
         "derived_from": emotion_result["label"],
         "model": "HuBERT-SUPERB (derived)",
+        "reliable": reliable,
+        "reliability_score": reliability_score,
+        "emotion_entropy": normalized_entropy,
     }

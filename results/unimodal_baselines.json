@@ -1,0 +1,21 @@
+{
+  "timestamp": "2026-04-09T09:36:32.321220",
+  "n_samples": 43,
+  "results": [
+    {
+      "modality": "Text Only",
+      "accuracy": 0.9767441860465116,
+      "f1_macro": 0.978494623655914
+    },
+    {
+      "modality": "Audio Only",
+      "accuracy": 0.6511627906976745,
+      "f1_macro": 0.593121693121693
+    },
+    {
+      "modality": "Image Only",
+      "accuracy": 0.5348837209302325,
+      "f1_macro": 0.4413978494623656
+    }
+  ]
+}

@@ -301,6 +301,69 @@ This project is for educational purposes (university submission).
 
 ## Changelog
 
+### v3.0.0 (2026-04-08) — Research-Grade Evaluation & Bug Fixes
+
+**Major Additions:**
+
+| Component | Change | Details |
+|-----------|--------|---------|
+| **TweetEval Benchmark** | New | Full evaluation on 12,284 samples. Achieves 72.2% accuracy (standard benchmark). |
+| **Multimodal Ablation** | New | 13-configuration ablation study with unimodal baselines and fair comparisons. |
+| **Confidence Filtering** | New | Entropy-based reliability detection filters unreliable modalities (TTS audio). |
+| **Adaptive Fusion** | New | Confidence-weighted fusion with tunable base weights. Fixed > Adaptive finding. |
+| **Bootstrap CIs** | New | Statistical infrastructure for confidence intervals and McNemar's test. |
+
+**Key Empirical Findings:**
+
+| Finding | Details |
+|---------|---------|
+| **TweetEval Results** | 72.2% accuracy without normalization, 71.6% with normalization |
+| **Normalization Tradeoff** | +6.2pp on profanity-heavy text, -0.6pp on general tweets |
+| **Unimodal Baselines** | Text: 97.7%, Audio: 65.1%, Image: 53.5% (text dominates) |
+| **Fixed > Adaptive** | With fair 0.7/0.3 weights, fixed fusion beats adaptive by 2.4pp |
+| **Audio Reliability** | TTS audio: 0.58-0.75 reliability, Real audio: 0.94-1.00 reliability |
+
+**Bug Fixes:**
+
+| Bug | Fix |
+|-----|-----|
+| **BLIP Hallucination** | Removed "people in this photo are" prompt that caused hallucinations |
+| **fusion.py Copy-Paste** | Fixed `raw_weights["audio"]` storing wrong value (was `audio_conf`, now `audio_effective`) |
+| **Slang Punctuation Loss** | Fixed "lol!" becoming "laughing out loud" (now preserves "!") |
+
+**Improvements:**
+
+| Improvement | Details |
+|-------------|---------|
+| **Caption Enhancement** | Added ~40 sentiment keywords for better caption-to-sentiment mapping |
+| **Real Audio Samples** | Integrated real human audio from `test_media/audio/natural/` |
+| **Fair Ablation** | All comparisons now use explicit weights for reproducibility |
+| **Unimodal Support** | Ablation now includes Image-Only and Audio-Only baselines |
+
+**Files Added:**
+- `evaluation/benchmark_loader.py` — TweetEval dataset loader
+- `evaluation/multimodal_samples.py` — 43 curated multimodal samples
+- `evaluation/multimodal_ablation.py` — Full ablation study runner
+- `evaluation/eval_benchmark.py` — Core evaluation with bootstrap CIs
+- `evaluation/run_publication_eval.py` — Publication evaluation suite
+- `tests/test_fusion.py` — 36 fusion module tests
+- `AI_CONTEXT.md` — Comprehensive AI agent context document
+
+**Files Modified:**
+- `src/fusion.py` — Added adaptive fusion, confidence computation, bug fix
+- `src/image_sentiment.py` — BLIP prompt fix, caption enhancement, confidence output
+- `src/audio_sentiment.py` — Added reliability detection, entropy-based scoring
+- `src/normalizer.py` — Fixed slang punctuation preservation
+
+**Honest Claims (Paper-Ready):**
+- System achieves 72.2% on TweetEval (standard benchmark)
+- Text is dominant modality; image/audio provide marginal value
+- Confidence filtering prevents unreliable modalities from degrading performance
+- Context-aware normalization helps profanity (+6.2pp) but slightly hurts general text (-0.6pp)
+- Fixed-weight fusion provides implicit regularization against overconfident weak modalities
+
+---
+
 ### v2.0.0 (2024-03)
 
 **Major Changes:**

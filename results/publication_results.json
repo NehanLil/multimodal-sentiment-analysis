@@ -1,0 +1,50 @@
+{
+  "metadata": {
+    "timestamp": "2026-04-11T21:43:12.618258",
+    "description": "Publication-ready evaluation results"
+  },
+  "tweeteval_benchmark": {
+    "n_samples": 12284,
+    "results": [
+      {
+        "model": "VADER",
+        "accuracy": 0.5296320416802345,
+        "accuracy_ci_lower": 0.5207566753500489,
+        "accuracy_ci_upper": 0.5384239661348095,
+        "f1_macro": 0.5261745401498211,
+        "precision": 0.5385396577376441,
+        "recall": 0.5598032128108553
+      },
+      {
+        "model": "TextBlob",
+        "accuracy": 0.5027678280690329,
+        "accuracy_ci_lower": 0.4941387170302833,
+        "accuracy_ci_upper": 0.5118039726473461,
+        "f1_macro": 0.4663304513501352,
+        "precision": 0.5101822152315363,
+        "recall": 0.4896247315956785
+      },
+      {
+        "model": "RoBERTa (raw)",
+        "accuracy": 0.7218332790621947,
+        "accuracy_ci_lower": 0.713529794855096,
+        "accuracy_ci_upper": 0.7301408336046891,
+        "f1_macro": 0.7240497134269229,
+        "precision": 0.7187331516504742,
+        "recall": 0.7349497561715372
+      },
+      {
+        "model": "RoBERTa + Norm",
+        "accuracy": 0.7158091826766526,
+        "accuracy_ci_lower": 0.7070966297622924,
+        "accuracy_ci_upper": 0.7245197004233149,
+        "f1_macro": 0.714933990500595,
+        "precision": 0.7126423589102421,
+        "recall": 0.721345860908276
+      }
+    ],
+    "mcnemar_tests": {
+      "RoBERTa vs VADER": {
+        "p_value": 0.0,
+        "statistic": 1137.2787812840043,
+        "significant_0.05": 

@@ -60,8 +60,8 @@ def load_normalizer():
 
 @st.cache_resource(show_spinner="Loading fusion module...")
 def load_fusion():
-    from src.fusion import fuse_sentiment, fuse_emotions, fuse_sentiment_trimodal, fuse_emotions_trimodal
-    return fuse_sentiment, fuse_emotions, fuse_sentiment_trimodal, fuse_emotions_trimodal
+    from src.fusion import fuse_multimodal
+    return fuse_multimodal
 
 
 @st.cache_resource(show_spinner="Loading baseline models (VADER, TextBlob)...")
@@ -87,13 +87,33 @@ with st.sidebar:
 
     st.markdown("---")
     st.subheader("Fusion Weights")
-    st.caption("Adjust how much each modality contributes to the final prediction.")
+    st.caption("Adjust how much each modality contributes before confidence filtering or adaptive reweighting.")
+
+    fusion_strategy_label = st.selectbox(
+        "Fusion strategy",
+        options=[
+            "Confidence-filtered fixed",
+            "Adaptive (max confidence)",
+            "Adaptive (entropy)",
+        ],
+        index=0,
+        help="The paper default is confidence-filtered fixed fusion with a threshold.",
+    )
+
+    min_modality_confidence = st.slider(
+        "Min modality confidence",
+        min_value=0.0,
+        max_value=1.0,
+        value=0.7,
+        step=0.05,
+        help="Modalities below this confidence are excluded from fusion. Set to 0.0 to disable filtering.",
+    )
 
     text_weight = st.slider(
         "Text weight",
         min_value=0.0,
         max_value=1.0,
-        value=0.5,
+        value=0.7,
         step=0.05,
         help="How much the text model contributes to the fused prediction.",
     )
@@ -111,7 +131,7 @@ with st.sidebar:
         "Audio weight",
         min_value=0.0,
         max_value=1.0,
-        value=0.3,
+        value=0.1,
         step=0.05,
         help="How much the audio model contributes (when audio is provided).",
     )
@@ -128,7 +148,7 @@ with st.sidebar:
         - Emotion detection (DistilRoBERTa)
         - Image understanding (BLIP)
         - Speech emotion (HuBERT)
-        - Multimodal fusion (weighted average)
+        - Confidence-filtered late fusion
 
         **Models used:**
         - `twitter-roberta-base-sentiment-latest`
@@ -188,11 +208,18 @@ with col_media:
 analyze_clicked = st.button("Analyze", type="primary", use_container_width=True)
 
 if analyze_clicked and user_text.strip():
+    strategy_map = {
+        "Confidence-filtered fixed": "fixed",
+        "Adaptive (max confidence)": "confidence",
+        "Adaptive (entropy)": "entropy",
+    }
+    selected_fusion_strategy = strategy_map[fusion_strategy_label]
+
     # Load all modules
     normalize_text = load_normalizer()
     predict_sentiment = load_text_sentiment()
     predict_emotions, EMOTION_EMOJI = load_emotion_model()
-    fuse_sentiment, fuse_emotions, fuse_sentiment_tri, fuse_emotions_tri = load_fusion()
+    fuse_multimodal = load_fusion()
     predict_vader, predict_textblob = load_baseline_models()
 
     # -----------------------------------------------------------------------
@@ -354,6 +381,11 @@ if analyze_clicked and user_text.strip():
                     delta=f"{audio_sentiment['score']:.1%}",
                 )
                 st.caption("Sentiment derived from speech emotion patterns")
+                reliability_state = "Reliable" if audio_sentiment.get("reliable") else "May be filtered"
+                st.caption(
+                    f"Reliability: {audio_sentiment.get('reliability_score', 0.0):.1%} "
+                    f"({reliability_state})"
+                )
                 for label, score in sorted(audio_sentiment["scores"].items(), key=lambda x: -x[1]):
                     st.progress(score, text=f"{label}: {score:.1%}")
 
@@ -378,23 +410,39 @@ if analyze_clicked and user_text.strip():
         st.caption(f"Combining: {' + '.join(modality_list)}")
 
         # Perform fusion
-        fused_sentiment = fuse_sentiment_tri(
+        fused_sentiment = fuse_multimodal(
             text_scores=text_sentiment["scores"],
             image_scores=image_sentiment["scores"] if has_image else None,
             audio_scores=audio_sentiment["scores"] if has_audio else None,
-            text_weight=text_weight,
-            image_weight=image_weight,
-            audio_weight=audio_weight,
+            fusion_strategy=selected_fusion_strategy,
+            base_text_weight=text_weight,
+            base_image_weight=image_weight,
+            base_audio_weight=audio_weight,
+            image_confidence=image_sentiment.get("caption_confidence") if has_image else None,
+            audio_confidence=audio_sentiment.get("reliability_score") if has_audio else None,
+            min_modality_confidence=min_modality_confidence,
+            score_type="sentiment",
         )
 
-        fused_emotions = fuse_emotions_tri(
+        fused_emotions = fuse_multimodal(
             text_scores=text_emotions["scores"],
             image_scores=image_emotions["scores"] if has_image else None,
             audio_scores=audio_emotions_mapped if has_audio else None,
-            text_weight=text_weight,
-            image_weight=image_weight,
-            audio_weight=audio_weight,
+            fusion_strategy=selected_fusion_strategy,
+            base_text_weight=text_weight,
+            base_image_weight=image_weight,
+            base_audio_weight=audio_weight,
+            image_confidence=image_sentiment.get("caption_confidence") if has_image else None,
+            audio_confidence=audio_sentiment.get("reliability_score") if has_audio else None,
+            min_modality_confidence=min_modality_confidence,
+            score_type="emotion",
         )
+
+        if fused_sentiment.get("skipped_modalities"):
+            st.warning(
+                "Confidence filtering skipped: "
+                + ", ".join(fused_sentiment["skipped_modalities"])
+            )
 
         # Display fused results
         fused_cols = st.columns(3)
@@ -424,6 +472,10 @@ if analyze_clicked and user_text.strip():
                 st.progress(score, text=f"{emoji_icon} {label}: {score:.1%}")
 
         with fused_cols[2]:
+            st.markdown("**Fusion Strategy:**")
+            st.write(fusion_strategy_label)
+            st.caption(f"Minimum modality confidence: {min_modality_confidence:.0%}")
+            st.markdown("---")
             st.markdown("**Fusion Weights Used:**")
             for modality, weight in fused_sentiment["weights"].items():
                 st.write(f"{modality.title()}: **{weight:.0%}**")

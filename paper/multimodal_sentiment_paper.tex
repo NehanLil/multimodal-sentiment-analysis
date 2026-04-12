@@ -1,0 +1,568 @@
+%% Multimodal Sentiment Analysis Research Paper
+%% IEEE Conference Format
+%% Authors: Nehan Lil, Yuvraj Sharma, Kousthub Eswar Reddy
+%% Faculty Advisor: Rajeshkannan R
+
+\documentclass[conference]{IEEEtran}
+
+% Essential packages
+\usepackage{graphicx}
+\graphicspath{{figures/}}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{balance}
+\usepackage{url}
+\usepackage{cite}
+\usepackage{float}
+
+% Better table formatting
+\usepackage{array}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+
+% Code formatting
+\usepackage{listings}
+\lstset{
+    basicstyle=\ttfamily\small,
+    breaklines=true,
+    frame=single,
+    language=Python
+}
+
+% Custom colors
+\definecolor{positive}{RGB}{46, 134, 171}
+\definecolor{negative}{RGB}{199, 62, 29}
+\definecolor{neutral}{RGB}{128, 128, 128}
+
+\begin{document}
+
+\title{Context-Aware Multimodal Sentiment Analysis\\with Confidence-Filtered Late Fusion}
+
+\author{
+    \IEEEauthorblockN{Nehan Lil, Yuvraj Sharma, Kousthub Eswar Reddy}
+    \IEEEauthorblockA{
+        Department of Computer Science\\
+        Under the guidance of Dr. Rajeshkannan R
+    }
+}
+
+\maketitle
+
+% ===========================================================================
+% ABSTRACT
+% ===========================================================================
+\begin{abstract}
+Social media content increasingly combines text, images, and audio, yet extracting reliable sentiment from this multimodal mix remains challenging. Noisy slang, ambiguous visuals, and variable audio quality complicate analysis. This paper addresses three specific challenges: context-dependent profanity normalization (distinguishing ``the shit'' from ``is shit''), interpretable image understanding through generated captions, and confidence-based filtering to exclude unreliable modalities. Evaluated on 12,284 tweets from the TweetEval benchmark, our system achieves 72.2\% accuracy using a Twitter-tuned RoBERTa model without fine-tuning. Ablation studies on 43 multimodal samples reveal that text alone achieves 97.7\% accuracy, while images (53.5\%) and audio (65.1\%) contribute substantially less. Contrary to expectations, fixed-weight fusion outperforms confidence-weighted adaptive fusion by 2.4 percentage points when using identical base weights. Our profanity-aware normalizer improves accuracy by 6.2 percentage points on vulgar content while decreasing accuracy by 0.6 percentage points on general text---a trade-off that informs selective deployment. The system relies entirely on pretrained checkpoints, requiring no custom training.
+\end{abstract}
+
+\begin{IEEEkeywords}
+sentiment analysis, multimodal fusion, social media, natural language processing, speech emotion recognition
+\end{IEEEkeywords}
+
+% ===========================================================================
+% INTRODUCTION
+% ===========================================================================
+\section{Introduction}
+
+Social media platforms have become primary venues for public opinion expression, with users sharing content through text, images, and audio. This multimodal data holds value for brand monitoring, public health surveillance, and social science research \cite{tweeteval}. However, reliable sentiment extraction faces several obstacles: text contains slang and profanity with context-dependent meaning, images may convey sentiment that conflicts with accompanying text, and audio quality varies significantly across user-generated content.
+
+Transformer-based models have substantially improved text sentiment analysis \cite{tweetnlp}, while vision-language models like BLIP \cite{blip} and self-supervised speech models like HuBERT \cite{hubert} have advanced image and audio understanding respectively. Despite these individual advances, effective multimodal fusion remains an open research problem \cite{zadeh2017tensor}. Standard approaches either concatenate embeddings before classification (early fusion) or combine modality-specific predictions (late fusion)---neither approach adequately handles cases where one modality produces confident but incorrect predictions.
+
+This paper presents a multimodal sentiment analysis system addressing three specific challenges:
+
+\begin{enumerate}
+    \item \textbf{Context-Aware Profanity Normalization}: The phrase ``this burger is the shit'' carries positive sentiment, while ``this burger is shit'' is negative. Our rule-based normalizer detects these patterns, improving accuracy by 6.2 percentage points on profanity-heavy content.
+
+    \item \textbf{Caption-Based Image Understanding}: Rather than mapping images directly to sentiment classes, we generate BLIP captions and analyze them with the same text model used for tweets. This approach provides interpretability---users can inspect what the system ``sees''---while maintaining calibration consistency.
+
+    \item \textbf{Confidence-Filtered Late Fusion}: Not all predictions warrant inclusion in the final decision. When audio models produce overconfident but unreliable predictions (common with synthetic TTS audio), entropy-based filtering excludes them. This gating ensures that adding modalities does not degrade performance.
+\end{enumerate}
+
+Evaluated on TweetEval, our system achieves 72.2\% accuracy without custom fine-tuning. Systematic ablation studies reveal when multimodal fusion helps and when it does not.
+
+% ===========================================================================
+% RELATED WORK
+% ===========================================================================
+\section{Related Work}
+
+\subsection{Text Sentiment Analysis}
+
+Rule-based tools such as VADER \cite{vader} remain widely used due to their interpretability and native handling of emojis and internet slang. However, transformer models trained on large-scale social media data now substantially outperform these approaches. The Twitter-RoBERTa variant from Cardiff NLP \cite{tweetnlp}, trained on 124 million tweets and fine-tuned on TweetEval \cite{tweeteval}, represents the current state-of-the-art for tweet-level classification.
+
+\subsection{Multimodal Sentiment Analysis}
+
+Prior work divides roughly into early fusion (concatenating features before classification) and late fusion (combining modality-specific predictions) \cite{baltrusaitis2018multimodal}. Tensor Fusion Networks \cite{zadeh2017tensor} model cross-modal interactions through outer products, though at significant computational cost. Memory Fusion Networks \cite{zadeh2018memory} incorporate temporal attention for video understanding. Recent approaches employ cross-modal transformers with learned attention weights. Our work takes a simpler late-fusion approach with confidence-based gating.
+
+\subsection{Vision-Language Models}
+
+CLIP \cite{radford2021clip} demonstrated that contrastive pretraining on image-caption pairs produces highly transferable embeddings. BLIP \cite{blip} extends this framework with generative capabilities, enabling image captioning that downstream models can analyze. For sentiment analysis, we favor generated captions over raw embeddings: the output is human-readable, and the downstream text classifier is well-calibrated for sentiment tasks.
+
+\subsection{Speech Emotion Recognition}
+
+HuBERT \cite{hubert} learns speech representations through masked prediction of audio segments, achieving strong performance when fine-tuned on emotion datasets like IEMOCAP. However, models trained on acted speech may exhibit reduced reliability on natural or synthetic audio---a limitation we address through entropy-based filtering.
+
+% ===========================================================================
+% METHODOLOGY
+% ===========================================================================
+\section{Methodology}
+
+The system processes inputs through three parallel pipelines---text, image, and audio---before combining predictions via gated fusion. Figure \ref{fig:architecture} illustrates the architecture.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig6_architecture.pdf}
+\caption{System architecture showing confidence-filtered late fusion. Each modality produces sentiment predictions with confidence scores. Low-confidence modalities (e.g., unreliable audio) are filtered before fusion.}
+\label{fig:architecture}
+\end{figure}
+
+\subsection{Text Processing Pipeline}
+
+\subsubsection{Context-Aware Normalization}
+Social media text exhibits significant noise that can degrade model performance. Our normalization pipeline applies rule-based transformations in sequence:
+
+\begin{enumerate}
+    \item \textbf{Emoji Expansion}: Convert emojis to descriptive text (e.g., :-) $\rightarrow$ ``smiling face'')
+    \item \textbf{Slang Expansion}: Map approximately 100 common abbreviations (``lol'' $\rightarrow$ ``laughing out loud'')
+    \item \textbf{Repeated Character Reduction}: Normalize elongated words (``sooooo'' $\rightarrow$ ``so'')
+    \item \textbf{Hashtag Segmentation}: Split camelCase hashtags (``\#BestDayEver'' $\rightarrow$ ``Best Day Ever'')
+    \item \textbf{Context-Aware Profanity}: Transform profanity based on syntactic context
+\end{enumerate}
+
+The context-aware profanity component represents our primary contribution. A naive lookup table would translate profane terms identically regardless of context, but sentiment meaning depends on syntactic patterns:
+
+\begin{equation}
+\text{transform}(w) = \begin{cases}
+\text{positive} & \text{if } w \in P \land \text{ctx}(w) \in C^+ \\
+\text{negative} & \text{if } w \in P \land \text{ctx}(w) \in C^- \\
+w & \text{otherwise}
+\end{cases}
+\end{equation}
+
+where $P$ is the set of profane words, $C^+$ is positive contexts (e.g., ``the'', ``holy''), and $C^-$ is negative contexts (e.g., ``is'', ``are'').
+
+\textbf{Examples}:
+\begin{itemize}
+    \item ``This burger is the shit!'' $\rightarrow$ ``This burger is the best!''
+    \item ``This burger is shit'' $\rightarrow$ ``This burger is terrible''
+    \item ``Holy shit!'' $\rightarrow$ ``oh wow!''
+\end{itemize}
+
+\subsubsection{Sentiment Classification}
+After normalization, the text goes to the Cardiff NLP Twitter-RoBERTa model, which outputs probabilities for Positive, Neutral, and Negative.
+
+\subsection{Image Processing Pipeline}
+
+Direct image-to-sentiment classification using zero-shot prompting (e.g., CLIP with ``is this image positive or negative?'') yields inconsistent results in our experiments. Instead, we adopt a caption-mediated approach: BLIP generates a natural language description, which we optionally enrich with sentiment keywords when the caption references recognizable objects. The resulting text is analyzed using the same RoBERTa classifier applied to tweets. This design offers two advantages: (1) interpretability, as users can inspect the generated caption, and (2) calibration consistency, as the text model is well-tuned for sentiment tasks.
+
+\subsection{Audio Processing Pipeline}
+
+For detecting emotion in speech, we use HuBERT trained on IEMOCAP. It predicts four emotions: angry, happy, sad, neutral. We map these onto sentiment:
+\begin{itemize}
+    \item \textbf{Positive}: happy
+    \item \textbf{Negative}: angry, sad
+    \item \textbf{Neutral}: neutral
+\end{itemize}
+
+\subsubsection{Reliability Detection}
+A key challenge arises from domain mismatch: HuBERT was trained on human speech, not synthesized TTS audio. When processing TTS clips, the model tends to produce overconfident predictions (often ``angry'') with low entropy. To detect such unreliable outputs, we compute normalized entropy:
+
+\begin{equation}
+H(p) = -\sum_{i} p_i \log p_i
+\end{equation}
+
+\begin{equation}
+\text{normalized\_entropy} = \frac{H(p)}{H_{max}}
+\end{equation}
+
+where $H_{max} = \log(n_{classes})$ is maximum entropy. The implementation extends this with a compound reliability score:
+
+\begin{equation}
+r = \min(1, 1.5 \cdot \text{entropy}) \times (1 - 0.5 \cdot (\max(p) - 0.5))
+\end{equation}
+
+This formula penalizes distributions where a single class dominates (high $\max(p)$) while rewarding higher entropy. The score is clamped to $[0.1, 1.0]$. In our experiments, TTS clips produced reliability scores of 0.58--0.75, while real human speech scored 0.94--1.00---a clear gap sufficient for threshold-based filtering.
+
+\subsection{Confidence-Filtered Late Fusion}
+
+Modality predictions are combined using weighted averaging with confidence-based filtering:
+
+\begin{equation}
+s_{fused}[c] = \frac{\sum_{m \in M} w_m \cdot \mathbb{1}[\text{conf}_m > \tau] \cdot s_m[c]}{\sum_{m \in M} w_m \cdot \mathbb{1}[\text{conf}_m > \tau]}
+\end{equation}
+
+Any modality with confidence below $\tau$ simply gets excluded from the vote---its indicator function zeros out. Table~\ref{tab:weights} documents the weight configurations used in this paper and in the implementation.
+
+\begin{table}[h]
+\centering
+\caption{Fusion Weight Configurations}
+\label{tab:weights}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Configuration} & \textbf{Text} & \textbf{Image} & \textbf{Audio} \\
+\midrule
+Paper (evaluation) & 0.70 & 0.20 & 0.10 \\
+App (interactive default) & 0.70 & 0.20 & 0.10 \\
+Balanced exploratory option & 0.50 & 0.20 & 0.30 \\
+Bimodal default & 0.70 & 0.30 & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The paper evaluation and the default interactive application both use text-dominant weights (0.7/0.2/0.1), reflecting text's superior reliability. A more balanced exploratory option (0.5/0.2/0.3) remains available for debugging and qualitative comparison.
+
+\subsubsection{Adaptive Fusion Alternative}
+An alternative scales weights by each modality's confidence:
+
+\begin{equation}
+w_m^{eff} = w_m^{base} \cdot \text{conf}_m
+\end{equation}
+
+\begin{equation}
+w_m^{norm} = \frac{w_m^{eff}}{\sum_{m'} w_{m'}^{eff}}
+\end{equation}
+
+The idea: let confident modalities speak louder. In practice, this backfires when a modality is confidently wrong---a trap we fell into during experiments (Section \ref{sec:results}).
+
+% ===========================================================================
+% EXPERIMENTAL SETUP
+% ===========================================================================
+\section{Experimental Setup}
+
+\subsection{Datasets}
+
+\subsubsection{TweetEval Benchmark}
+For text sentiment evaluation, we use the TweetEval sentiment task \cite{tweeteval}, comprising 12,284 test tweets with three-class labels (positive, neutral, negative). This benchmark represents the standard evaluation protocol for Twitter sentiment analysis.
+
+\subsubsection{Multimodal Evaluation Dataset}
+We curated 43 multimodal samples by pairing tweets with corresponding images and audio:
+\begin{itemize}
+    \item \textbf{Text}: Tweets exhibiting varied sentiment and social media conventions.
+    \item \textbf{Images}: Five images depicting happy faces, scenic landscapes, broken objects, messy rooms, and neutral products.
+    \item \textbf{Audio}: Four TTS-generated clips and two recordings of human speech.
+\end{itemize}
+
+The samples are distributed as follows:
+\begin{itemize}
+    \item 22 aligned samples (all modalities indicate consistent sentiment)
+    \item 8 conflicting samples (deliberate disagreement between modalities)
+    \item 9 samples with missing modalities
+    \item 4 samples with heavy slang and emoji usage
+\end{itemize}
+
+Because these 43 items reuse a small fixed media pool, we treat the multimodal study as a controlled case-study ablation rather than a standalone benchmark.
+
+\subsubsection{Profanity Context Dataset}
+To evaluate context-aware normalization, we constructed 16 samples containing profanity with varying sentiment contexts.
+
+\subsection{Baselines}
+
+We compare against three baselines:
+\begin{itemize}
+    \item \textbf{VADER} \cite{vader}: A lexicon-based sentiment analyzer with native emoji support.
+    \item \textbf{TextBlob}: Pattern-based sentiment analysis using linguistic rules.
+    \item \textbf{RoBERTa (raw)}: Twitter-RoBERTa without normalization preprocessing.
+\end{itemize}
+
+\subsection{Evaluation Metrics}
+
+We report accuracy, macro-F1, and weighted-F1. For statistical confidence, we compute 95\% bootstrap confidence intervals using 1,000 resamples when raw predictions are available. To avoid manual transcription drift, the paper package ships a versioned metric snapshot used by the figure-generation script.
+
+\subsection{Ablation Configurations}
+
+We evaluate 13 configurations: three unimodal baselines, bimodal combinations with fixed and adaptive fusion, and trimodal configurations with and without confidence filtering.
+
+% ===========================================================================
+% RESULTS
+% ===========================================================================
+\section{Results}
+\label{sec:results}
+
+\subsection{TweetEval Benchmark Performance}
+
+Table \ref{tab:tweeteval} presents benchmark results; Figure \ref{fig:tweeteval} visualizes the comparison.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig1_tweeteval_benchmark.pdf}
+\caption{TweetEval benchmark performance comparison (n=12,284). All four models were evaluated on the same test split. RoBERTa significantly outperforms lexicon-based methods.}
+\label{fig:tweeteval}
+\end{figure}
+
+\begin{table}[h]
+\centering
+\caption{TweetEval Sentiment Benchmark (n=12,284)}
+\label{tab:tweeteval}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Model} & \textbf{Accuracy} & \textbf{F1-Macro} & \textbf{95\% CI} \\
+\midrule
+VADER & 53.0\% & 0.526 & [52.1, 53.8] \\
+TextBlob & 50.3\% & 0.466 & [49.4, 51.2] \\
+\midrule
+RoBERTa (raw) & \textbf{72.2\%} & \textbf{0.724} & [71.4, 73.0] \\
+RoBERTa + Norm & 71.6\% & 0.715 & [70.8, 72.4] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+RoBERTa achieves 72.2\% accuracy, approximately 19 percentage points above the strongest lexicon baseline (VADER at 53.0\%). Notably, applying normalization decreases accuracy by 0.6 percentage points on this dataset, suggesting the pretrained model already handles social media conventions effectively.
+
+\subsection{Normalization Trade-off}
+
+Table \ref{tab:normalization} and Figure \ref{fig:normalization} illustrate the context-dependent impact of normalization.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig4_normalization_tradeoff.pdf}
+\caption{Normalization impact trade-off. Left: General tweets show slight degradation (-0.6pp). Right: Profanity-heavy content benefits significantly (+6.2pp). This reveals the specialized nature of context-aware normalization.}
+\label{fig:normalization}
+\end{figure}
+
+\begin{table}[h]
+\centering
+\caption{Normalization Impact by Dataset Type}
+\label{tab:normalization}
+\begin{tabular}{lccr}
+\toprule
+\textbf{Dataset} & \textbf{Without} & \textbf{With} & \textbf{$\Delta$} \\
+\midrule
+TweetEval (n=12,284) & 72.2\% & 71.6\% & \textcolor{red}{-0.6pp} \\
+Profanity Context (n=16) & 87.5\% & 93.8\% & \textcolor{positive}{+6.2pp} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A clear trade-off emerges: normalization improves accuracy on profanity-heavy content (+6.2 percentage points) while slightly degrading performance on general tweets (-0.6 percentage points). This finding informs selective deployment strategies.
+
+\subsection{Unimodal Baseline Analysis}
+
+Prior to evaluating fusion strategies, we established unimodal baselines. Table \ref{tab:unimodal} and Figure \ref{fig:unimodal} present these results.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig2_unimodal_baselines.pdf}
+\caption{Unimodal baseline performance. Text dominates at 97.7\% accuracy, while Audio (65.1\%) and Image (53.5\%) perform significantly worse. This justifies text as the anchor modality for fusion.}
+\label{fig:unimodal}
+\end{figure}
+
+\begin{table}[h]
+\centering
+\caption{Unimodal Baseline Performance (n=43)}
+\label{tab:unimodal}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Modality} & \textbf{Accuracy} & \textbf{F1-Macro} & \textbf{Gap} \\
+\midrule
+Text Only & \textbf{97.7\%} & \textbf{0.978} & -- \\
+Audio Only & 65.1\% & 0.593 & -32.6pp \\
+Image Only & 53.5\% & 0.441 & -44.2pp \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Text achieves 97.7\% accuracy, substantially outperforming both image (53.5\%, approaching random chance for three-class classification) and audio (65.1\%). These performance gaps justify using text as the anchor modality in fusion.
+
+\subsection{Fusion Strategy Comparison}
+
+We conducted controlled comparisons using identical base weights (0.7/0.3) to ensure fairness. Table \ref{tab:fusion} reports the results; Figure \ref{fig:fusion} compares all configurations.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig3_fusion_comparison.pdf}
+\caption{Fusion strategy comparison. Fixed fusion matches baseline (97.7\%), while naive adaptive fusion drops to 95.3\%. Tuning adaptive base weights (0.8/0.2) or applying confidence filtering recovers performance.}
+\label{fig:fusion}
+\end{figure}
+
+\begin{table}[h]
+\centering
+\caption{Bimodal Fusion Comparison (Text + Image, n=43)}
+\label{tab:fusion}
+\begin{tabular}{lcc}
+\toprule
+\textbf{Configuration} & \textbf{Accuracy} & \textbf{F1-Macro} \\
+\midrule
+Text Only (Baseline) & 97.7\% & 0.978 \\
+\midrule
+T+I Fixed (0.7/0.3) & 97.7\% & 0.978 \\
+T+I Adaptive (0.7/0.3) & 95.3\% & 0.957 \\
+T+I Adaptive (0.8/0.2) & 97.7\% & 0.978 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Key finding}: With identical base weights, fixed fusion matches the baseline while adaptive fusion drops by 2.4 percentage points. Adjusting adaptive weights to 0.8/0.2 recovers baseline performance, though at this point the scheme effectively prioritizes text regardless of confidence.
+
+\subsubsection{Root Cause Analysis}
+We traced this behavior to sample ``conflict\_02'':
+
+\begin{itemize}
+    \item \textbf{Text}: 57\% positive (ambiguous due to ``broke'')
+    \item \textbf{Image caption}: ``broken cell phone'' $\rightarrow$ 92\% negative
+    \item \textbf{True label}: Positive
+\end{itemize}
+
+Adaptive fusion assigns disproportionate weight to the most confident modality, which in this case produces an incorrect prediction. Fixed fusion imposes an implicit ceiling on any single modality's influence.
+
+\subsection{Trimodal Fusion with Filtering}
+
+Table \ref{tab:trimodal} presents results when audio is included in the fusion.
+
+\begin{table}[h]
+\centering
+\caption{Trimodal Fusion with Confidence Filtering (n=43)}
+\label{tab:trimodal}
+\begin{tabular}{lcc}
+\toprule
+\textbf{Configuration} & \textbf{Accuracy} & \textbf{F1-Macro} \\
+\midrule
+Text Only (Baseline) & 97.7\% & 0.978 \\
+\midrule
+Full Trimodal (No Filter) & 90.7\% & 0.902 \\
+Full Trimodal (Filter 0.7) & 97.7\% & 0.978 \\
+Full Trimodal (Filter 0.9) & 97.7\% & 0.978 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Without filtering, audio decreases accuracy by 7 percentage points due to unreliable TTS predictions. Applying confidence filtering at $\tau = 0.70$ restores baseline performance by excluding unreliable audio predictions from the fusion.
+
+\subsection{Audio Reliability Detection}
+
+Table \ref{tab:reliability} reports entropy and reliability scores by audio type; Figure \ref{fig:reliability} visualizes the distribution.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig5_audio_reliability.pdf}
+\caption{Audio reliability detection (4 TTS, 2 real samples). TTS audio produces low entropy predictions with reliability scores 0.58--0.75. Real human audio shows higher entropy with reliability 0.94--1.00. The 0.70 threshold effectively separates these categories.}
+\label{fig:reliability}
+\end{figure}
+
+\begin{table}[h]
+\centering
+\caption{Audio Reliability by Source Type}
+\label{tab:reliability}
+\begin{tabular}{lcc}
+\toprule
+\textbf{Audio Type} & \textbf{Entropy} & \textbf{Reliability} \\
+\midrule
+TTS (Angry) & 0.47 & 0.60 \\
+TTS (Neutral) & 0.47 & 0.61 \\
+TTS (Sad) & 0.56 & 0.75 \\
+TTS (Surprised) & 0.45 & 0.58 \\
+\midrule
+Real (Happy 1) & 0.71 & 0.94 \\
+Real (Happy 2) & 0.81 & 1.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+TTS audio clusters in the 0.58--0.75 reliability range, while real human speech scores 0.94--1.00. This separation enables effective threshold-based filtering.
+
+% ===========================================================================
+% DISCUSSION
+% ===========================================================================
+\section{Discussion}
+
+\subsection{When Does Multimodal Help?}
+
+Our results suggest multimodal fusion provides less benefit than commonly assumed. On our test set:
+
+\begin{itemize}
+    \item \textbf{Text alone achieves 97.7\%}---a strong baseline that is difficult to improve upon.
+    \item \textbf{Images contribute limited signal}: captions tend to be too generic to carry reliable sentiment information (e.g., ``a person holding a phone'').
+    \item \textbf{Unreliable audio degrades performance}: without confidence gating, accuracy drops by 7 percentage points.
+\end{itemize}
+
+Multimodal fusion proves most valuable when textual signal is ambiguous and secondary modalities are reliable. Our gating mechanism ensures that adding modalities does not introduce a performance penalty.
+
+\subsection{Fixed vs. Adaptive Fusion}
+
+We initially hypothesized that adaptive fusion would outperform fixed weights by allowing confident predictions to carry more influence. However, our experiments revealed the opposite. Consider the failure case in sample ``conflict\_02'': a photo of a broken phone generates the caption ``broken cell phone,'' which the classifier labels negative at 92\% confidence. The accompanying tweet reads ``My phone broke but I got a much better replacement!''---genuinely positive, but only 57\% confident due to the word ``broke.'' Adaptive fusion amplifies the confident-but-wrong image prediction.
+
+Fixed weights impose an implicit ceiling on any single modality's influence. Based on our findings, we recommend:
+\begin{enumerate}
+    \item Begin with fixed fusion using text-dominant weights.
+    \item If adaptive behavior is desired, use conservative base weights (0.8/0.2 proved effective in our experiments).
+    \item Always apply reliability gating for audio inputs.
+\end{enumerate}
+
+\subsection{Normalization Trade-offs}
+
+Context-aware normalization is not universally beneficial. RoBERTa, trained on raw tweets, already captures social media conventions. Expanding slang can alter sentence structure in ways that reduce model confidence. On general TweetEval data, accuracy decreases by 0.6 percentage points. On profanity-heavy content where context determines meaning (``the shit'' vs ``is shit''), accuracy improves by 6.2 percentage points.
+
+We recommend profanity detection as a preprocessing step to selectively apply normalization only where beneficial.
+
+\subsection{Limitations}
+
+Several limitations should be noted:
+
+\begin{enumerate}
+    \item \textbf{English only}: The slang dictionary and profanity rules are designed for English text.
+    \item \textbf{Limited multimodal evaluation}: The 43-sample curated dataset (built from 5 images and 10 audio clips) provides qualitative insights but lacks statistical power for strong generalization claims. Results should be interpreted as case-study evidence rather than benchmark performance.
+    \item \textbf{Audio model domain mismatch}: HuBERT was trained on IEMOCAP, which consists of acted speech; natural conversation exhibits different acoustic properties.
+    \item \textbf{Caption incompleteness}: BLIP captions may omit sentiment-relevant visual details.
+    \item \textbf{No sarcasm detection}: Both text and image models struggle with ironic content.
+    \item \textbf{Snapshot-based paper package}: The paper ships a frozen metric snapshot for reproducible figure generation; rerunning the full benchmark suite still requires pretrained model downloads and dataset access.
+\end{enumerate}
+
+% ===========================================================================
+% CONCLUSION
+% ===========================================================================
+\section{Conclusion}
+
+This paper presented a multimodal sentiment analysis system with three main contributions. First, context-aware profanity normalization improves accuracy by 6.2 percentage points on content where vulgar expressions carry sentiment meaning. Second, caption-mediated image analysis provides interpretability, though standalone accuracy remains limited at 53.5\%. Third, confidence-filtered fusion prevents unreliable modalities from degrading overall performance.
+
+Our evaluation on TweetEval (72.2\% accuracy) and a curated multimodal dataset (97.7\% with text-only) yields several findings relevant to practitioners. Text remains the dominant modality for social media sentiment, and fixed-weight fusion outperforms naive adaptive fusion by 2.4 percentage points---a counterintuitive result that highlights the risks of confidence-weighted schemes when secondary modalities produce overconfident errors.
+
+Future work should explore learned fusion weights trained on larger multimodal corpora, cross-modal attention mechanisms that better integrate visual and acoustic signals, and improved audio models fine-tuned on natural (non-acted) speech. Sarcasm detection remains an open challenge for social media sentiment analysis.
+
+\section*{Acknowledgments}
+We thank Dr. Rajeshkannan R for his guidance throughout this project. This work was completed as part of our university coursework.
+
+% ===========================================================================
+% REFERENCES
+% ===========================================================================
+\bibliographystyle{IEEEtran}
+
+\begin{thebibliography}{99}
+
+\bibitem{tweetnlp}
+J. Camacho-Collados, K. Rezaee, T. Riahi, A. Ushio, D. Loureiro, D. Antypas, J. Boisson, L. Espinosa-Anke, F. Liu, and E. Mart\'inez C\'amara, ``TweetNLP: Cutting-Edge Natural Language Processing for Social Media,'' in \textit{Proc. EMNLP System Demonstrations}, pp. 38--49, 2022.
+
+\bibitem{tweeteval}
+F. Barbieri, J. Camacho-Collados, L. Neves, and L. Espinosa-Anke, ``TweetEval: Unified Benchmark and Comparative Evaluation for Tweet Classification,'' in \textit{Findings of EMNLP}, 2020.
+
+\bibitem{blip}
+J. Li, D. Li, C. Xiong, and S. Hoi, ``BLIP: Bootstrapping Language-Image Pre-training for Unified Vision-Language Understanding and Generation,'' in \textit{Proc. ICML}, 2022.
+
+\bibitem{hubert}
+W.-N. Hsu, B. Bolte, Y.-H. H. Tsai, K. Lakhotia, R. Salakhutdinov, and A. Mohamed, ``HuBERT: Self-Supervised Speech Representation Learning by Masked Prediction of Hidden Units,'' \textit{IEEE/ACM Trans. Audio, Speech, Language Process.}, vol. 29, pp. 3451--3460, 2021.
+
+\bibitem{vader}
+C. Hutto and E. Gilbert, ``VADER: A Parsimonious Rule-based Model for Sentiment Analysis of Social Media Text,'' in \textit{Proc. ICWSM}, 2014.
+
+\bibitem{zadeh2017tensor}
+A. Zadeh, M. Chen, S. Poria, E. Cambria, and L.-P. Morency, ``Tensor Fusion Network for Multimodal Sentiment Analysis,'' in \textit{Proc. EMNLP}, pp. 1103--1114, 2017.
+
+\bibitem{zadeh2018memory}
+A. Zadeh, P. P. Liang, N. Mazumder, S. Poria, E. Cambria, and L.-P. Morency, ``Memory Fusion Network for Multi-view Sequential Learning,'' in \textit{Proc. AAAI}, pp. 5634--5641, 2018.
+
+\bibitem{baltrusaitis2018multimodal}
+T. Baltru\v{s}aitis, C. Ahuja, and L.-P. Morency, ``Multimodal Machine Learning: A Survey and Taxonomy,'' \textit{IEEE Trans. Pattern Anal. Mach. Intell.}, vol. 41, no. 2, pp. 423--443, 2019.
+
+\bibitem{radford2021clip}
+A. Radford, J. W. Kim, C. Hallacy, A. Ramesh, G. Goh, S. Agarwal, G. Sastry, A. Askell, P. Mishkin, J. Clark, G. Krueger, and I. Sutskever, ``Learning Transferable Visual Models From Natural Language Supervision,'' in \textit{Proc. ICML}, pp. 8748--8763, 2021.
+
+\bibitem{hartmann2022emotion}
+J. Hartmann, ``Emotion English DistilRoBERTa-base,'' HuggingFace Model Hub, 2022. [Online]. Available: https://huggingface.co/j-hartmann/emotion-english-distilroberta-base
+
+\end{thebibliography}
+
+\end{document}

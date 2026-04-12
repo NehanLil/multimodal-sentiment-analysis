@@ -68,7 +68,7 @@ def _load_model():
 # ---------------------------------------------------------------------------
 # Image Captioning
 # ---------------------------------------------------------------------------
-def caption_image(image: Image.Image, max_length: int = 50) -> str:
+def caption_image(image: Image.Image, max_length: int = 50) -> tuple:
     """
     Generate a text description of the image using BLIP.
 
@@ -77,12 +77,15 @@ def caption_image(image: Image.Image, max_length: int = 50) -> str:
         max_length: Maximum length of generated caption.
 
     Returns:
-        A string describing the image content.
+        Tuple of (enhanced_caption, raw_caption, confidence)
+        - enhanced_caption: Caption with sentiment-enhancing language
+        - raw_caption: Original BLIP caption
+        - confidence: Estimated confidence in sentiment signal (0.0-1.0)
 
     Example:
         >>> img = Image.open("beach.jpg")
-        >>> caption = caption_image(img)
-        >>> print(caption)  # "a beach with waves and a sunset"
+        >>> enhanced, raw, conf = caption_image(img)
+        >>> print(raw)  # "a beach with waves and a sunset"
     """
     processor, model = _load_model()
 
@@ -90,9 +93,9 @@ def caption_image(image: Image.Image, max_length: int = 50) -> str:
     if image.mode != "RGB":
         image = image.convert("RGB")
 
-    # Process image with prompt that encourages emotion-descriptive captions
-    # "the people in this photo are" → "the people in this photo are laughing and having fun"
-    inputs = processor(image, text="the people in this photo are", return_tensors="pt")
+    # Use unconditional captioning - let BLIP describe what's actually there
+    # Previous "the people in this photo are" prompt caused hallucinations
+    inputs = processor(image, return_tensors="pt")
 
     # Generate caption
     with torch.no_grad():
@@ -104,47 +107,111 @@ def caption_image(image: Image.Image, max_length: int = 50) -> str:
         )
 
     # Decode to text
-    caption = processor.decode(output[0], skip_special_tokens=True)
+    raw_caption = processor.decode(output[0], skip_special_tokens=True)
 
     # Transform descriptive caption to emotional expression for sentiment model
-    # The tweet-trained model needs expressive language, not factual descriptions
-    caption = _enhance_caption_for_sentiment(caption)
+    enhanced_caption, confidence = _enhance_caption_for_sentiment(raw_caption)
 
-    return caption
+    return enhanced_caption, raw_caption, confidence
 
 
-def _enhance_caption_for_sentiment(caption: str) -> str:
+def _enhance_caption_for_sentiment(caption: str) -> tuple:
     """
     Transform factual image descriptions into emotional expressions.
 
     The sentiment model is trained on tweets (expressive language), but BLIP
-    generates factual descriptions. This bridges the gap.
+    generates factual descriptions. This bridges the gap by:
+    1. Detecting emotional keywords in the caption
+    2. Adding sentiment-appropriate language
+    3. Returning a confidence score for the sentiment signal
+
+    Args:
+        caption: Raw BLIP caption
+
+    Returns:
+        Tuple of (enhanced_caption, confidence)
+        - confidence: 0.0-1.0 indicating how strong the sentiment signal is
 
     Examples:
-        "the people in this photo are laughing" → "people laughing, so happy and joyful!"
-        "a dog running in a field" → "a dog running in a field, looks so happy!"
+        "a person holding a broken phone" → ("broken phone, frustrating and disappointing", 0.8)
+        "a dog sitting on a couch" → ("a dog sitting on a couch", 0.3)
     """
     caption_lower = caption.lower()
 
-    # Positive emotion indicators
-    positive_words = ["laughing", "smiling", "happy", "celebrating", "hugging",
-                      "playing", "dancing", "cheering", "excited", "joy"]
-    # Negative emotion indicators
-    negative_words = ["crying", "sad", "angry", "upset", "alone", "lonely",
-                      "broken", "destroyed", "hurt", "pain", "tears"]
+    # Sentiment indicators with enhancement phrases and confidence scores
+    # Format: keyword -> (enhancement_phrase, confidence, sentiment_hint)
+    SENTIMENT_INDICATORS = {
+        # Strong positive indicators (high confidence)
+        "laughing": ("so happy and joyful!", 0.9, "positive"),
+        "smiling": ("looking happy and cheerful!", 0.85, "positive"),
+        "celebrating": ("celebrating joyfully!", 0.9, "positive"),
+        "cheering": ("cheering with excitement!", 0.85, "positive"),
+        "hugging": ("sharing a warm embrace!", 0.8, "positive"),
+        "dancing": ("dancing happily!", 0.8, "positive"),
+        "beautiful": ("absolutely beautiful!", 0.75, "positive"),
+        "gorgeous": ("gorgeous and stunning!", 0.8, "positive"),
+        "amazing": ("truly amazing!", 0.85, "positive"),
+        "happy": ("feeling happy!", 0.85, "positive"),
+        "excited": ("so excited!", 0.85, "positive"),
+        "playing": ("having fun playing!", 0.7, "positive"),
+        "enjoying": ("really enjoying this!", 0.75, "positive"),
+        "love": ("filled with love!", 0.8, "positive"),
+        "wedding": ("wonderful celebration!", 0.8, "positive"),
+        "party": ("fun party atmosphere!", 0.7, "positive"),
+        "sunset": ("beautiful and serene!", 0.6, "positive"),
+        "beach": ("relaxing beach vibes!", 0.5, "positive"),
 
-    # Check for positive indicators
-    for word in positive_words:
-        if word in caption_lower:
-            return f"{caption}, so happy and joyful!"
+        # Strong negative indicators (high confidence)
+        "broken": ("damaged and frustrating!", 0.85, "negative"),
+        "damaged": ("damaged and disappointing!", 0.85, "negative"),
+        "destroyed": ("completely destroyed, devastating!", 0.9, "negative"),
+        "crying": ("feeling sad and upset!", 0.9, "negative"),
+        "tears": ("tearful and emotional!", 0.85, "negative"),
+        "sad": ("feeling sad!", 0.85, "negative"),
+        "angry": ("looking angry and upset!", 0.85, "negative"),
+        "abandoned": ("abandoned and desolate!", 0.8, "negative"),
+        "dirty": ("dirty and messy, unpleasant!", 0.75, "negative"),
+        "mess": ("messy and chaotic!", 0.7, "negative"),
+        "trash": ("trashy and disgusting!", 0.8, "negative"),
+        "garbage": ("full of garbage, terrible!", 0.8, "negative"),
+        "ugly": ("ugly and unpleasant!", 0.75, "negative"),
+        "scary": ("scary and frightening!", 0.8, "negative"),
+        "dead": ("tragic and sad!", 0.85, "negative"),
+        "fight": ("aggressive confrontation!", 0.75, "negative"),
+        "accident": ("terrible accident!", 0.85, "negative"),
+        "crash": ("devastating crash!", 0.85, "negative"),
+        "fire": ("dangerous fire, alarming!", 0.7, "negative"),
+        "flood": ("destructive flood!", 0.75, "negative"),
+        "storm": ("dangerous storm!", 0.65, "negative"),
+        "ruin": ("ruined and destroyed!", 0.85, "negative"),
+        "fail": ("failed, disappointing!", 0.8, "negative"),
 
-    # Check for negative indicators
-    for word in negative_words:
-        if word in caption_lower:
-            return f"{caption}, feeling sad and upset"
+        # Moderate indicators
+        "old": ("old and worn", 0.4, "neutral"),
+        "new": ("brand new!", 0.5, "positive"),
+        "large": (None, 0.2, "neutral"),
+        "small": (None, 0.2, "neutral"),
+    }
 
-    # No clear emotion detected, return as-is
-    return caption
+    # Check for sentiment indicators
+    best_match = None
+    best_confidence = 0.0
+
+    for keyword, (enhancement, confidence, sentiment) in SENTIMENT_INDICATORS.items():
+        if keyword in caption_lower:
+            if confidence > best_confidence:
+                best_confidence = confidence
+                best_match = (enhancement, sentiment)
+
+    # Apply enhancement if found
+    if best_match and best_match[0]:
+        enhanced = f"{caption}, {best_match[0]}"
+        return enhanced, best_confidence
+    elif best_match:
+        return caption, best_confidence
+    else:
+        # No clear sentiment signal - low confidence
+        return caption, 0.3
 
 
 # ---------------------------------------------------------------------------
@@ -162,26 +229,30 @@ def predict_image_sentiment(image: Image.Image) -> dict:
           - "label": Predicted sentiment (Positive/Neutral/Negative)
           - "score": Confidence score for the predicted label
           - "scores": Dict of sentiment → score
-          - "caption": The generated image description
+          - "caption": The enhanced image description
+          - "raw_caption": Original BLIP caption
+          - "caption_confidence": Confidence in the sentiment signal (0.0-1.0)
 
     Example:
         >>> from PIL import Image
         >>> img = Image.open("happy_photo.jpg")
         >>> result = predict_image_sentiment(img)
-        >>> print(result["caption"])  # "a family smiling at the camera"
-        >>> print(result["label"])    # "Positive"
+        >>> print(result["raw_caption"])  # "a family smiling at the camera"
+        >>> print(result["label"])        # "Positive"
     """
-    # Generate caption
-    caption = caption_image(image)
+    # Generate caption (returns enhanced, raw, confidence)
+    enhanced_caption, raw_caption, caption_confidence = caption_image(image)
 
     # Analyze caption sentiment
-    sentiment = predict_sentiment(caption)
+    sentiment = predict_sentiment(enhanced_caption)
 
     return {
         "label": sentiment["label"],
         "score": sentiment["score"],
         "scores": sentiment["scores"],
-        "caption": caption,
+        "caption": enhanced_caption,
+        "raw_caption": raw_caption,
+        "caption_confidence": caption_confidence,
     }
 
 
@@ -201,26 +272,30 @@ def predict_image_emotions(image: Image.Image) -> dict:
           - "score": Confidence of the dominant emotion
           - "scores": Dict of emotion → score
           - "emoji": Emoji for the dominant emotion
-          - "caption": The generated image description
+          - "caption": The enhanced image description
+          - "raw_caption": Original BLIP caption
+          - "caption_confidence": Confidence in the emotion signal (0.0-1.0)
 
     Example:
         >>> img = Image.open("sad_photo.jpg")
         >>> result = predict_image_emotions(img)
-        >>> print(result["caption"])  # "a person crying alone"
-        >>> print(result["label"])    # "sadness"
+        >>> print(result["raw_caption"])  # "a person crying alone"
+        >>> print(result["label"])        # "sadness"
     """
-    # Generate caption
-    caption = caption_image(image)
+    # Generate caption (returns enhanced, raw, confidence)
+    enhanced_caption, raw_caption, caption_confidence = caption_image(image)
 
     # Analyze caption emotions
-    emotions = predict_emotions(caption)
+    emotions = predict_emotions(enhanced_caption)
 
     return {
         "label": emotions["label"],
         "score": emotions["score"],
         "scores": emotions["scores"],
         "emoji": emotions["emoji"],
-        "caption": caption,
+        "caption": enhanced_caption,
+        "raw_caption": raw_caption,
+        "caption_confidence": caption_confidence,
     }
 
 
@@ -245,8 +320,10 @@ if __name__ == "__main__":
             img = Image.open(BytesIO(response.content))
 
             # Test captioning
-            caption = caption_image(img)
-            print(f"  Caption: \"{caption}\"")
+            enhanced, raw, conf = caption_image(img)
+            print(f"  Raw caption: \"{raw}\"")
+            print(f"  Enhanced:    \"{enhanced}\"")
+            print(f"  Caption confidence: {conf:.1%}")
 
             # Test sentiment
             sentiment = predict_image_sentiment(img)

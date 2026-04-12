@@ -1,0 +1,52 @@
+{
+  "timestamp": "2026-04-09T09:34:56.605444",
+  "n_samples": 12284,
+  "results": [
+    {
+      "model": "VADER",
+      "accuracy": 0.5296320416802345,
+      "f1_macro": 0.5261745401498211
+    },
+    {
+      "model": "TextBlob",
+      "accuracy": 0.5027678280690329,
+      "f1_macro": 0.4663304513501352
+    },
+    {
+      "model": "RoBERTa (Ours)",
+      "accuracy": 0.7218332790621947,
+      "f1_macro": 0.7240497134269229
+    },
+    {
+      "model": "RoBERTa + Norm",
+      "accuracy": 0.7158091826766526,
+      "f1_macro": 0.714933990500595
+    }
+  ],
+  "confusion_matrix": [
+    [
+      1759,
+      545,
+      71
+    ],
+    [
+      661,
+      3904,
+      1372
+    ],
+    [
+      57,
+      711,
+      3204
+    ]
+  ],
+  "confusion_labels": [
+    "positive",
+    "neutral",
+    "negative"
+  ],
+  "normalization_comparison": {
+    "raw_accuracy": 0.7218332790621947,
+    "norm_accuracy": 0.7158091826766526
+  }
+}
